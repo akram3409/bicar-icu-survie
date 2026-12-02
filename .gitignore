@@ -1,0 +1,22 @@
+# Données et archives (jamais versionnées)
+DATA/
+CONTEXTE/
+livrables_V1/
+
+# Système
+.DS_Store
+
+# Fichiers temporaires R
+.Rhistory
+.RData
+.Rproj.user/
+
+# Fichiers auxiliaires LaTeX
+*.aux
+*.log
+*.out
+*.synctex.gz
+*.toc
+*.nav
+*.snm
+*.vrb

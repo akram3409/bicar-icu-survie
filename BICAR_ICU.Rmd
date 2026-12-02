@@ -1,0 +1,532 @@
+---
+title: "BICAR-ICU : analyse de survie (thème D)"
+subtitle: "Délai jusqu'au décès et jusqu'à la dialyse à 28 jours"
+author: "BAHRAOUI Ines, BENAMEUR Karam, EL MAHZOUM Akram"
+date: "Data Science In Lab, M2 Statistique et Science des Données, 2026-2027"
+output:
+  pdf_document:
+    latex_engine: xelatex
+    toc: true
+    toc_depth: 2
+geometry: margin=2.3cm
+toc-title: "Sommaire"
+header-includes:
+  - \usepackage{float}
+---
+
+```{r setup, include=FALSE}
+# Les PDF sont produits avec cairo quand il est disponible (accents et symbole >= bien rendus)
+appareil = if (capabilities("cairo")) "cairo_pdf" else "pdf"
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, fig.align = "center",
+                      fig.width = 7, fig.height = 4.5, dev = appareil, fig.pos = "H")
+library(dplyr)      # manipulation des données
+library(ggplot2)    # graphiques
+library(survival)   # Surv, survfit, survdiff, coxph, cox.zph
+library(survminer)  # ggsurvplot (courbes de Kaplan-Meier)
+library(glmnet)     # lasso sur le modèle de Cox
+library(cmprsk)     # risque concurrent (incidence cumulée)
+
+# Chemins relatifs : données en entrée, figures de l'affiche en sortie
+chemin  = "DATA/"
+figures = "figures/"
+dir.create(figures, showWarnings = FALSE)
+
+# Une couleur par bras, la même dans tout le projet
+couleurs = c("Contrôle" = "#C05A12", "Bicarbonate" = "#0E7C86")
+
+# Écriture française des nombres et des p-values
+fr   = function(x, d = 2) formatC(x, digits = d, format = "f", decimal.mark = ",")
+fr_p = function(p) case_when(p < 0.001 ~ "< 0,001",
+                             p < 0.1   ~ fr(p, 3),
+                             TRUE      ~ fr(p, 2))
+```
+
+# Objectif et cadre
+
+On étudie l'effet du bicarbonate de sodium sur deux délais mesurés depuis la randomisation, sur 28 jours : le délai jusqu'au **décès** et le délai jusqu'à la **dialyse**. Avec $T$ ce délai, la fonction de survie est $S(t) = P(T > t)$.
+
+On n'observe pas toujours $T$. Pour chaque patient, on observe seulement
+$$Y_i = \min(T_i, C_i), \qquad \delta_i = \mathbb{1}\{T_i \le C_i\},$$
+où $C_i$ est le temps de censure. Pour un patient censuré ($\delta_i = 0$), on sait seulement que $T_i > C_i$ : c'est ce qui justifie l'analyse de survie.
+
+# 1. Données
+
+## 1.1 Import
+
+On fusionne les tables par l'identifiant patient `SUBJID`, après avoir retiré les colonnes inutiles (numéro de ligne et initiales).
+
+```{r import}
+# Lit un fichier du dossier DATA, qu'il s'appelle "SOFA.csv" ou "SOFA copie.csv"
+lire = function(nom) {
+  motif   = paste0("^", nom, "( copie)?\\.csv$")
+  fichier = list.files(chemin, pattern = motif, full.names = TRUE)
+  read.csv(fichier[1]) |> select(-any_of(c("X", "SURNAME", "NAME")))
+}
+rando = lire("RANDOMIZATION")
+inclu = lire("INCLUSION")
+admis = lire("ADMISSION")
+clin  = lire("BASELINE_CLIN")
+bio   = lire("BIOLOGY")
+sofa  = lire("SOFA")
+vital = lire("VITAL_STATUS")
+rein  = lire("KIDNEY_FAILURE")
+
+# Une ligne par patient, avec les caractéristiques à l'inclusion
+base = rando |>
+  left_join(inclu |> select(SUBJID, BIRTH, SEX), by = "SUBJID") |>
+  left_join(admis, by = "SUBJID") |>
+  left_join(clin,  by = "SUBJID") |>
+  left_join(bio,   by = "SUBJID") |>
+  left_join(sofa |>
+              mutate(SOFA_H0 = rowSums(across(ends_with("_H0")))) |>
+              select(SUBJID, SOFA_H0), by = "SUBJID") |>
+  mutate(
+    RANDO_DATE = as.Date(RANDO_DATE),
+    age    = as.numeric(format(RANDO_DATE, "%Y")) - BIRTH,
+    bras   = factor(ARM, levels = c("A", "B"), labels = c("Contrôle", "Bicarbonate")),
+    sepsis = factor(INCL_SEPSIS_YN, levels = 0:1, labels = c("Non", "Oui")),
+    age65  = factor(AGE_CLASS, levels = 0:1, labels = c("< 65 ans", ">= 65 ans")),
+    akin   = factor(INCL_AKIN, levels = 0:1, labels = c("AKIN 0-1", "AKIN 2-3")),
+    sexe   = factor(SEX, levels = 0:1, labels = c("Femme", "Homme"))
+  )
+
+dim(base)
+base |> count(bras)
+```
+
+## 1.2 Qualité des données
+
+```{r qualite}
+base |> summarise(
+  valeurs_manquantes = sum(is.na(base)),
+  doublons           = sum(duplicated(SUBJID)),
+  pao2fio2_negatif   = sum(INCL_LAB_PaO2toFiO2_ratio < 0),
+  lactate_negatif    = sum(INCL_LAB_serum_lactate < 0),
+  ph_sup_7_20        = sum(INCL_LAB_arterial_pH > 7.20),
+  paco2_sup_45       = sum(INCL_LAB_PaCO2 > 45)
+) |> t() |> knitr::kable(caption = "Bilan des tables d'inclusion")
+
+# Les valeurs biologiques impossibles (négatives) deviennent manquantes
+base = base |>
+  mutate(across(c(INCL_LAB_PaO2toFiO2_ratio, INCL_LAB_serum_lactate),
+                \(x) if_else(x < 0, NA, x)))
+```
+
+```{r na_dialyse}
+# Patients sans aucune information sur la dialyse : toutes les cases sont vides
+rein = rein |>
+  mutate(info_dialyse = rowSums(!is.na(across(contains("RRT_YN")))) > 0)
+
+rein |>
+  left_join(base |> select(SUBJID, bras), by = "SUBJID") |>
+  count(bras, info_dialyse)
+```
+
+- **Tables d'inclusion** : aucune donnée manquante et aucun doublon. Trois rapports PaO2/FiO2 et 13 lactates sont négatifs : on les remplace par `NA`.
+- **Critères d'inclusion** : 26 écarts (11 pH > 7,20 et 15 PaCO2 > 45 mmHg, chez 25 patients). On garde ces patients, car l'analyse est en intention de traiter.
+- **Dialyse** : 139 patients sur 400 (35 %) n'ont aucune information, avec des effectifs proches dans les deux bras (73 contre 66).
+
+## 1.3 Construction de $(T, \delta)$ pour le décès
+
+La date de décès est transformée en nombre de jours depuis la randomisation. Un patient vivant à J28 est censuré à 28 jours.
+
+```{r T_deces}
+# Première date renseignée parmi les visites
+premiere_date = function(d) as.Date(apply(d, 1, \(x) x[!is.na(x)][1]))
+
+base = base |>
+  left_join(vital |>
+              mutate(date_deces = premiere_date(pick(contains("DEATH_DATE")))) |>
+              select(SUBJID, date_deces), by = "SUBJID") |>
+  mutate(
+    delta_dc = if_else(is.na(date_deces), 0, 1),
+    T_dc     = if_else(delta_dc == 1, as.numeric(date_deces - RANDO_DATE), 28)
+  )
+
+base |> count(delta_dc)                     # 1 = décès, 0 = vivant à J28
+base |> summarise(deces_a_J0 = sum(T_dc == 0))
+table(vital$VITAL_STATUS_D28, useNA = "ifany")   # 1 = vu vivant à J28
+
+# Un temps nul n'est pas accepté partout (lasso) : décès du jour même placés à 0,5 jour
+base = base |> mutate(T_dc = if_else(T_dc == 0, 0.5, T_dc))
+```
+
+On observe 279 décès (70 %) et 121 patients vivants à J28, tous vus à J28. Il n'y a donc aucun perdu de vue : la seule censure est la fin de l'étude (censure administrative), elle est non informative.
+
+## 1.4 Construction de $(T, \delta)$ pour la dialyse
+
+```{r T_dialyse}
+base = base |>
+  left_join(rein |>
+              mutate(date_rrt = premiere_date(pick(contains("RRT_DATE")))) |>
+              select(SUBJID, date_rrt, info_dialyse), by = "SUBJID") |>
+  mutate(
+    # Incohérence : dialyse datée après le décès
+    rrt_apres_deces = !is.na(date_rrt) & !is.na(date_deces) & date_rrt > date_deces,
+    delta_rrt = if_else(!is.na(date_rrt) & !rrt_apres_deces, 1, 0),
+    T_rrt = case_when(
+      !info_dialyse  ~ 0.5,                                  # aucune information
+      delta_rrt == 1 ~ as.numeric(date_rrt - RANDO_DATE),    # dialyse observée
+      TRUE           ~ T_dc                                  # décès ou J28
+    )
+  )
+
+base |> count(bras, rrt_apres_deces)
+base |> count(delta_rrt)
+base |> filter(delta_rrt == 1) |> summarise(premiere_dialyse = min(T_rrt))
+```
+
+| Cas | T | $\delta$ |
+|:---------------------------------|:--------------------------------|:--:|
+| Dialyse datée avant ou le jour du décès | date de dialyse − randomisation | 1 |
+| Jamais dialysé | décès ou J28 | 0 |
+| Dialyse datée après le décès | décès | 0 |
+| Aucune information | 0,5 jour | 0 |
+
+- **Dialyses après le décès** : sur 120 dialyses datées, 60 le sont après le décès, ce qui est impossible. On les considère comme des erreurs de saisie et on censure ces patients à leur décès. Elles sont plus nombreuses dans le bras contrôle (39 contre 21) : c'est un point à signaler aux gestionnaires de données.
+- **Aucune information** : on ne peut pas attribuer d'événement à ces 139 patients. Ils sont censurés à 0,5 jour. La première dialyse ayant lieu à J1, ils quittent l'ensemble à risque avant tout événement : pour Kaplan-Meier, Peto-Peto et Cox, cela revient exactement à les exclure, ce que l'on vérifie ci-dessous.
+
+```{r equivalence}
+avec = coxph(Surv(T_rrt, delta_rrt) ~ bras + sepsis + age65 + akin, data = base)
+sans = coxph(Surv(T_rrt, delta_rrt) ~ bras + sepsis + age65 + akin,
+             data = base |> filter(info_dialyse))
+max(abs(coef(avec) - coef(sans)))   # 0 : mêmes coefficients
+```
+
+## 1.5 Description des patients par bras
+
+```{r description}
+moy = function(x, d = 1) {
+  paste0(fr(mean(x, na.rm = TRUE), d), " (", fr(sd(x, na.rm = TRUE), d), ")")
+}
+pct = function(x) paste0(sum(x), " (", round(100 * mean(x)), " %)")
+
+table1 = base |>
+  group_by(bras) |>
+  summarise(
+    "Effectif"                  = as.character(n()),
+    "Âge (ans)"                 = moy(age),
+    "Homme"                     = pct(sexe == "Homme"),
+    "IMC"                       = moy(BMI),
+    "Score SOFA"                = moy(SOFA_H0),
+    "pH artériel"               = moy(INCL_LAB_arterial_pH, 2),
+    "Bicarbonate (mmol/L)"      = moy(INCL_LAB_serum_bicar),
+    "Lactate (mmol/L)"          = moy(INCL_LAB_serum_lactate),
+    "Créatinine (mg/dL)"        = moy(INCL_LAB_serum_creatinine, 2),
+    "Ventilation invasive"      = pct(INCL_IMV == 1),
+    "Vasopresseurs"             = pct(INCL_Vasopressor_support == 1),
+    "Sepsis"                    = pct(sepsis == "Oui"),
+    "Âge >= 65 ans"             = pct(age65 == ">= 65 ans"),
+    "AKIN 2-3"                  = pct(akin == "AKIN 2-3")
+  )
+table1 |> select(-bras) |> t() |>
+  knitr::kable(col.names = levels(base$bras),
+               caption = "Caractéristiques à l'inclusion (moyenne et écart-type, ou n et %)")
+```
+
+```{r evenements}
+base |>
+  group_by(Bras = bras) |>
+  summarise(n = n(), "Décès" = sum(delta_dc), "Vivants à J28" = sum(delta_dc == 0),
+            "Info. dialyse" = sum(info_dialyse), "Dialyses" = sum(delta_rrt),
+            "Dialyses après décès" = sum(rrt_apres_deces),
+            "Sans info." = sum(!info_dialyse)) |>
+  knitr::kable(caption = "Bilan des événements et des censures par bras")
+```
+
+Les deux bras sont comparables à l'inclusion : la randomisation a joué son rôle. On ne fait pas de test, car les différences entre bras sont dues au hasard par construction. En données brutes, on compte 148 décès sur 201 (74 %) dans le bras contrôle contre 131 sur 199 (66 %) dans le bras bicarbonate. Parmi les patients avec une information sur la dialyse, 38 sur 128 (30 %) ont été dialysés contre 22 sur 133 (17 %).
+
+```{r fonctions, echo=FALSE}
+# --- Fonctions communes aux deux études ---------------------------------------
+
+# p-value d'un test de comparaison : rho = 0 (log-rank) ou rho = 1 (Peto-Peto)
+p_test = function(formule, rho) {
+  t = survdiff(formule, data = base, rho = rho)
+  1 - pchisq(t$chisq, df = length(t$n) - 1)
+}
+
+# Hazard ratios, IC à 95 % et p-values de Wald, depuis summary(modele)
+tab_hr = function(modele, libelles = NULL) {
+  s = summary(modele)
+  d = data.frame(HR  = s$conf.int[, "exp(coef)"],
+                 inf = s$conf.int[, "lower .95"],
+                 sup = s$conf.int[, "upper .95"],
+                 p   = s$coefficients[, "Pr(>|z|)"])
+  if (!is.null(libelles)) d = d |> mutate(Variable = libelles, .before = 1)
+  d
+}
+kable_hr = function(modele, libelles, titre) {
+  # le symbole >= n'existe pas dans la police du PDF
+  tab_hr(modele, gsub("\u2265", ">=", libelles)) |>
+    mutate("HR [IC 95 %]" = paste0(fr(HR), " [", fr(inf), " ; ", fr(sup), "]"), "p (Wald)" = fr_p(p)) |>
+    select(Variable, "HR [IC 95 %]", "p (Wald)") |>
+    knitr::kable(caption = titre, row.names = FALSE)
+}
+
+# Enregistre un graphique en PDF vectoriel
+exporter = function(nom, graphe, largeur, hauteur) {
+  if (appareil == "cairo_pdf") cairo_pdf(paste0(figures, nom), largeur, hauteur)
+  else pdf(paste0(figures, nom), largeur, hauteur)
+  print(graphe, newpage = FALSE)   # pas de page blanche au début
+  invisible(dev.off())
+}
+
+# Courbe de Kaplan-Meier avec table des effectifs à risque et p-value du test
+graphe_km = function(km, texte_p, ylab) {
+  g = ggsurvplot(km, data = base, conf.int = TRUE, conf.int.alpha = 0.15, censor = FALSE,
+                 palette = unname(couleurs), size = 0.9, xlim = c(0, 28), ylim = c(0, 1),
+                 break.time.by = 7, break.y.by = 0.25, axes.offset = TRUE,
+                 pval = texte_p, pval.coord = c(0.2, 0.06), pval.size = 4.6,
+                 legend = c(0.74, 0.09), legend.title = "", legend.labs = names(couleurs),
+                 xlab = "Jours depuis la randomisation", ylab = ylab,
+                 risk.table = TRUE, risk.table.title = "Effectifs à risque",
+                 risk.table.y.text = TRUE, risk.table.y.text.col = FALSE, risk.table.col = "black", risk.table.fontsize = 4.2,
+                 tables.height = 0.26, tables.theme = theme_cleantable(),
+                 ggtheme = theme_classic(base_size = 13))
+  # même axe des temps pour la courbe et pour la table, afin de les aligner
+  axe_x = scale_x_continuous(breaks = seq(0, 28, 7), limits = c(0, 28), expand = expansion(add = 1.2))
+  g$plot  = g$plot + axe_x +
+    scale_y_continuous(labels = \(x) paste0(100 * x, " %"), limits = c(0, 1)) +
+    theme(legend.text = element_text(size = 13), legend.direction = "horizontal",
+          legend.background = element_blank(), plot.margin = margin(2, 10, 2, 16))
+  g$table = g$table + axe_x +
+    theme(plot.title = element_text(size = 12), plot.margin = margin(2, 10, 2, 16))
+  # assemblage aligné de la courbe et de la table
+  cowplot::plot_grid(g$plot, g$table, ncol = 1, align = "v", axis = "lr", rel_heights = c(0.73, 0.27))
+}
+
+# Forest plot : libellés à gauche, HR et IC au centre, colonnes HR [IC] et p à droite
+graphe_forest = function(modele, libelles, teintes) {
+  d = tab_hr(modele, libelles) |>
+    mutate(y = rev(row_number()), teinte = teintes,
+           texte_hr = paste0(fr(HR), " [", fr(inf), " ; ", fr(sup), "]"), texte_p = fr_p(p))
+  n  = nrow(d)
+  x0 = log(0.15); x1 = log(5)                     # bornes de l'axe des HR (échelle log)
+  g_lib = x0 - 3.5; g_hr = x1 + 1.35; g_p = x1 + 3.1  # positions des trois blocs de texte
+  grad = c(0.2, 0.5, 1, 2, 4)
+  ggplot(d, aes(y = y)) +
+    annotate("segment", x = 0, xend = 0, y = 0.4, yend = n + 0.5, linetype = "dashed", colour = "grey45") +
+    annotate("segment", x = x0, xend = x1, y = 0.4, yend = 0.4, colour = "grey30") +
+    annotate("segment", x = log(grad), xend = log(grad), y = 0.4, yend = 0.32, colour = "grey30") +
+    annotate("text", x = log(grad), y = 0.12, label = gsub(".", ",", grad, fixed = TRUE), size = 4) +
+    annotate("text", x = (x0 + x1) / 2, y = -0.32, label = "Hazard ratio (échelle log)", size = 4) +
+    geom_segment(aes(x = log(inf), xend = log(sup), yend = y), colour = d$teinte, linewidth = 1) +
+    geom_point(aes(x = log(HR)), colour = d$teinte, size = 3.6, shape = 15) +
+    geom_text(aes(label = Variable), x = g_lib, hjust = 0, size = 4.4) +
+    geom_text(aes(label = texte_hr), x = g_hr, size = 4.4) +
+    geom_text(aes(label = texte_p), x = g_p, size = 4.4) +
+    annotate("text", x = c(g_lib, g_hr, g_p), y = n + 0.75, hjust = c(0, 0.5, 0.5),
+             label = c("Variable (vs référence)", "HR [IC 95 %]", "p (Wald)"), size = 4.4, fontface = "bold") +
+    annotate("segment", x = g_lib, xend = g_p + 0.55, y = n + 0.48, yend = n + 0.48, colour = "grey70") +
+    coord_cartesian(xlim = c(g_lib, g_p + 0.55), ylim = c(-0.6, n + 1.05), expand = FALSE) +
+    theme_void()
+}
+sarcelle = unname(couleurs["Bicarbonate"]); gris = "grey25"
+```
+
+# 2. Étude 1 : décès à 28 jours
+
+## 2.1 Kaplan-Meier et test du log-rank
+
+```{r km_deces}
+km_dc = survfit(Surv(T_dc, delta_dc) ~ bras, data = base)
+summary(km_dc, times = c(7, 14, 28))
+
+p_dc = p_test(Surv(T_dc, delta_dc) ~ bras, rho = 0)
+exporter("km_deces.pdf",
+         graphe_km(km_dc, paste0("Log-rank : p = ", fr(p_dc, 3)),
+                   "Probabilité de survie"),
+         largeur = 5.8, hauteur = 3.4)
+```
+
+```{r, echo=FALSE, out.width="85%", fig.cap="Survie à 28 jours par bras"}
+knitr::include_graphics(paste0(figures, "km_deces.pdf"))
+```
+
+Les courbes ne se croisent pas : le log-rank, qui donne le même poids à chaque jour, est le test de référence. La survie diffère entre les bras ($p = 0{,}006$). Elle vaut 65 % sous bicarbonate contre 45 % à J7, puis 34 % contre 26 % à J28 : l'écart se creuse la première semaine, puis se réduit.
+
+## 2.2 Tests multiples
+
+On compare les bras puis les modalités de chaque facteur de stratification, sur les deux critères : cela fait 8 tests, d'où les corrections de Bonferroni et de Benjamini-Hochberg.
+
+```{r tests}
+tests = tibble(
+  Critère = rep(c("Décès (log-rank)", "Dialyse (Peto-Peto)"), each = 4),
+  Facteur = rep(c("Bras", "Sepsis", "Âge", "AKIN"), 2),
+  p = c(p_test(Surv(T_dc, delta_dc) ~ bras,     rho = 0),
+        p_test(Surv(T_dc, delta_dc) ~ sepsis,   rho = 0),
+        p_test(Surv(T_dc, delta_dc) ~ age65,    rho = 0),
+        p_test(Surv(T_dc, delta_dc) ~ akin,     rho = 0),
+        p_test(Surv(T_rrt, delta_rrt) ~ bras,   rho = 1),
+        p_test(Surv(T_rrt, delta_rrt) ~ sepsis, rho = 1),
+        p_test(Surv(T_rrt, delta_rrt) ~ age65,  rho = 1),
+        p_test(Surv(T_rrt, delta_rrt) ~ akin,   rho = 1))
+)
+tests |>
+  mutate(Bonferroni = fr_p(p.adjust(p, "bonferroni")),
+         "Benjamini-Hochberg" = fr_p(p.adjust(p, "BH")),
+         p = fr_p(p)) |>
+  knitr::kable(caption = "p-values brutes et corrigées")
+```
+
+L'effet du bras sur le décès reste significatif avec Benjamini-Hochberg ($p = 0{,}013$) et devient limite avec Bonferroni ($p = 0{,}051$). L'effet du bras sur la dialyse reste très net avec les deux corrections.
+
+## 2.3 Modèle de Cox initial et résidus de Schoenfeld
+
+```{r cox_deces}
+cox_dc = coxph(Surv(T_dc, delta_dc) ~ bras + sepsis + age65 + akin, data = base)
+lib_base = c("Bicarbonate (vs Contrôle)", "Sepsis (Oui vs Non)",
+             "Âge (\u2265 65 ans vs < 65 ans)", "AKIN (2-3 vs 0-1)")
+kable_hr(cox_dc, lib_base, "Modèle de Cox initial : décès")
+cox.zph(cox_dc)
+```
+
+Le test des résidus de Schoenfeld a pour hypothèse nulle que les risques sont proportionnels (HR constant dans le temps). Elle est rejetée pour le bras ($p = 0{,}027$ ; $p_{\text{global}} = 0{,}154$). Le HR moyen de 0,70 résume donc mal l'effet du bicarbonate.
+
+## 2.4 Modèle de Cox découpé à J7
+
+On ne stratifie pas sur le bras, puisque c'est la variable d'intérêt : on n'aurait plus de HR pour lui. On découpe le suivi à J7, là où l'écart entre les courbes cesse de se creuser, et on estime un HR par période.
+
+```{r cox_periode}
+base_split = survSplit(Surv(T_dc, delta_dc) ~ ., data = base,
+                       cut = 7, episode = "periode") |>
+  mutate(bic_J0_J7  = as.numeric(bras == "Bicarbonate" & periode == 1),
+         bic_J7_J28 = as.numeric(bras == "Bicarbonate" & periode == 2))
+
+cox_periode = coxph(Surv(tstart, T_dc, delta_dc) ~ bic_J0_J7 + bic_J7_J28 +
+                      sepsis + age65 + akin, data = base_split)
+summary(cox_periode)
+cox.zph(cox_periode)
+```
+
+```{r forest_deces}
+lib_periode = c("Bicarbonate (J0–J7 vs Contrôle)", "Bicarbonate (J7–J28 vs Contrôle)",
+                "Sepsis (Oui vs Non)", "Âge (\u2265 65 ans vs < 65 ans)",
+                "AKIN (2-3 vs 0-1)")
+exporter("forest_deces.pdf",
+         graphe_forest(cox_periode, lib_periode, c(sarcelle, sarcelle, gris, gris, gris)),
+         largeur = 7.7, hauteur = 2.7)
+```
+
+```{r, echo=FALSE, out.width="100%", fig.cap="Modèle de Cox découpé à J7 : décès"}
+knitr::include_graphics(paste0(figures, "forest_deces.pdf"))
+```
+
+Le bicarbonate réduit le risque instantané de décès pendant la première semaine (HR = 0,54 [0,40 ; 0,73], $p < 0{,}001$), puis l'effet disparaît (HR = 1,10 [0,73 ; 1,64], $p = 0{,}66$). Dans ce modèle, la proportionnalité n'est plus rejetée ($p_{\text{global}} = 0{,}80$, toutes les p individuelles > 0,05) : c'est le modèle retenu. Le point de coupure a été choisi au vu des données, ce qui invite à un peu de prudence.
+
+# 3. Étude 2 : dialyse à 28 jours
+
+## 3.1 Kaplan-Meier et test de Peto-Peto
+
+```{r km_dialyse}
+km_rrt = survfit(Surv(T_rrt, delta_rrt) ~ bras, data = base)
+summary(km_rrt, times = c(1, 2, 3, 7, 14, 28))
+
+p_rrt = p_test(Surv(T_rrt, delta_rrt) ~ bras, rho = 1)
+exporter("km_dialyse.pdf",
+         graphe_km(km_rrt, paste0("Peto-Peto : p ", fr_p(p_rrt)),
+                   "Probabilité sans dialyse"),
+         largeur = 5.8, hauteur = 3.4)
+```
+
+```{r, echo=FALSE, out.width="85%", fig.cap="Probabilité de ne pas être dialysé, par bras"}
+knitr::include_graphics(paste0(figures, "km_dialyse.pdf"))
+```
+
+À J28, la probabilité estimée sans dialyse est de 66 % sous bicarbonate contre 30 % dans le bras contrôle. Les courbes se croisent au début (J0–J2) et les effectifs à risque chutent vite (13 patients à J28 dans le bras contrôle). On utilise donc le test de Peto-Peto (poids $\hat{S}(t)$), qui donne moins d'importance à la fin du suivi : $p < 0{,}001$.
+
+## 3.2 Modèle de Cox et risques proportionnels
+
+```{r cox_dialyse}
+cox_rrt = coxph(Surv(T_rrt, delta_rrt) ~ bras + sepsis + age65 + akin, data = base)
+cox.zph(cox_rrt)
+summary(cox_rrt)
+exporter("forest_dialyse.pdf",
+         graphe_forest(cox_rrt, lib_base, c(sarcelle, gris, gris, gris)),
+         largeur = 7.7, hauteur = 2.35)
+```
+
+```{r, echo=FALSE, out.width="100%", fig.cap="Modèle de Cox : dialyse"}
+knitr::include_graphics(paste0(figures, "forest_dialyse.pdf"))
+```
+
+La proportionnalité n'est pas rejetée ($p_{\text{global}} = 0{,}79$, la plus petite p individuelle valant 0,35), même si le test a peu de puissance avec 60 événements. Le risque instantané de dialyse est divisé par 3 sous bicarbonate (HR = 0,33 [0,19 ; 0,57], $p < 0{,}001$). Le stade AKIN 2-3 l'augmente (HR = 2,35 [1,35 ; 4,10], $p = 0{,}003$), ce qui est attendu.
+
+# 4. Conclusion
+
+- **Décès** : la survie est meilleure sous bicarbonate (34 % contre 26 % à J28). Le bénéfice est concentré sur la première semaine.
+- **Dialyse** : le recours à la dialyse est nettement réduit, y compris en tenant compte du risque concurrent du décès (annexe A3).
+- **Limites** : essai en ouvert, 35 % de patients sans information sur la dialyse, 60 dialyses datées après le décès et réparties inégalement entre les bras (39 contre 21), effets de l'âge et d'AKIN sur la mortalité difficiles à interpréter, point de coupure à J7 choisi après avoir vu les courbes.
+
+\newpage
+
+# Annexe
+
+## A1) Tests stratifiés
+
+```{r tests_strat}
+# Décès : log-rank stratifié
+survdiff(Surv(T_dc, delta_dc) ~ bras + strata(sepsis, age65, akin), data = base, rho = 0)
+# Dialyse : Peto-Peto stratifié
+survdiff(Surv(T_rrt, delta_rrt) ~ bras + strata(sepsis, age65, akin), data = base, rho = 1)
+```
+
+On compare les bras à l'intérieur de chaque strate de randomisation. L'effet du bicarbonate reste significatif pour le décès ($p = 0{,}004$) comme pour la dialyse ($p < 0{,}001$), sans supposer de forme particulière pour l'effet des facteurs de stratification.
+
+## A2) Sélection de variables : lasso sur le modèle de Cox
+
+```{r lasso}
+d_lasso = base |>
+  select(T_dc, delta_dc, age, SEX, BMI, SOFA_H0, starts_with("ATCD_"),
+         INCL_IMV, INCL_Vasopressor_support, starts_with("INCL_LAB_")) |>
+  na.omit()
+x = d_lasso |> select(-T_dc, -delta_dc) |> as.matrix()
+y = Surv(d_lasso$T_dc, d_lasso$delta_dc)
+
+set.seed(1)
+cv = cv.glmnet(x, y, family = "cox", alpha = 1, nfolds = 10)
+plot(cv)
+c(lambda_min = cv$lambda.min, lambda_1se = cv$lambda.1se)
+sum(coef(cv, s = "lambda.min") != 0)   # nombre de variables retenues
+```
+
+La validation croisée choisit le modèle sans aucune variable : le lasso ne retient aucune caractéristique à l'inclusion. On garde donc seulement le bras et les 3 facteurs de stratification.
+
+## A3) Risque concurrent du décès pour la dialyse
+
+```{r risque_concurrent}
+# 0 = censuré, 1 = dialyse, 2 = décès sans dialyse
+# (un patient sans information sur la dialyse reste censuré à 0,5 jour)
+d_rc = base |>
+  mutate(statut = case_when(delta_rrt == 1               ~ 1,
+                            delta_dc == 1 & info_dialyse ~ 2,
+                            TRUE                         ~ 0))
+ic = cuminc(ftime = d_rc$T_rrt, fstatus = d_rc$statut, group = d_rc$bras, cencode = 0)
+ic$Tests                          # test de Gray (ligne 1 = dialyse, ligne 2 = décès)
+timepoints(ic, times = 28)$est    # incidences cumulées à J28
+1 - summary(km_rrt, times = 28)$surv   # 1 - Kaplan-Meier à J28
+```
+
+Un patient décédé ne peut plus être dialysé. L'incidence cumulée de la dialyse à J28 est de 31 % dans le bras contrôle contre 17 % sous bicarbonate (test de Gray, $p = 0{,}006$), alors que 1 − Kaplan-Meier donne 70 % contre 34 % : en traitant les décès comme des censures non informatives, Kaplan-Meier surestime fortement le risque de dialyse. Les décès sans dialyse sont comparables dans les deux bras (60 % contre 61 %, $p = 0{,}45$).
+
+## A4) Analyse de sensibilité sur les 139 patients sans information
+
+```{r sensibilite}
+# Hypothèse : les 139 patients n'ont pas été dialysés (censurés au décès ou à J28)
+cox_sens = coxph(Surv(T_rrt_sens, delta_rrt) ~ bras + sepsis + age65 + akin,
+                 data = base |> mutate(T_rrt_sens = if_else(info_dialyse, T_rrt, T_dc)))
+kable_hr(cox_sens, lib_base, "Analyse de sensibilité : dialyse")
+```
+
+Le HR du bicarbonate vaut 0,37 [0,22 ; 0,64], proche du 0,33 de l'analyse principale : la conclusion ne dépend pas de la façon de traiter ces patients.
+
+## A5) Interaction bras × AKIN sur le décès
+
+```{r interaction}
+cox_inter = coxph(Surv(T_dc, delta_dc) ~ bras * akin + sepsis + age65, data = base)
+kable_hr(cox_inter, c("Bicarbonate (vs Contrôle)", "AKIN (2-3 vs 0-1)",
+                      "Sepsis (Oui vs Non)", "Âge (\u2265 65 ans vs < 65 ans)", "Bicarbonate × AKIN 2-3"),
+         "Modèle de Cox avec interaction bras × AKIN : décès")
+```
+
+L'interaction n'est pas significative ($p = 0{,}43$) : rien ne montre que l'effet du bicarbonate sur la mortalité diffère selon le stade AKIN.

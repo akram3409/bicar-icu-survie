@@ -1,0 +1,234 @@
+% Affiche BICAR-ICU, A1 paysage. Compiler deux fois avec xelatex depuis la racine du projet.
+\documentclass[landscape,a1paper,fontscale=0.285]{baposter}
+
+\usepackage{amsmath,amssymb}
+\usepackage{fontspec}
+\setmainfont{texgyreheros}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
+  ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+\setsansfont{texgyreheros}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
+  ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+\newfontfamily\titres{texgyreadventor}[Extension=.otf, UprightFont=*-regular, BoldFont=*-bold,
+  ItalicFont=*-italic, BoldItalicFont=*-bolditalic]
+\usepackage[french]{babel}
+\usepackage{graphicx,booktabs,array,enumitem}
+\usetikzlibrary{positioning,calc,babel}
+\graphicspath{{figures/}{Template baposter/}}
+
+% Couleurs : une par bras (les mêmes que dans les figures), le violet pour la structure
+\selectcolormodel{rgb}
+\definecolor{controle}{HTML}{C05A12}
+\definecolor{bicar}{HTML}{0E7C86}
+\definecolor{violet}{HTML}{4E2A84}
+\definecolor{prune}{HTML}{321A57}
+\definecolor{lilas}{HTML}{EFE8F8}
+\definecolor{page}{HTML}{F7F3FC}
+
+\newcommand{\Ctrl}[1]{\textcolor{controle}{\textbf{#1}}}
+\newcommand{\Bic}[1]{\textcolor{bicar}{\textbf{#1}}}
+\newcommand{\HR}{\mathrm{HR}}
+\setlist[itemize]{leftmargin=0.9em, itemsep=0.35em, topsep=0.2em, parsep=0pt, partopsep=0pt,
+  label=\textcolor{violet}{\textbullet}}
+% Corps du texte : 6,2 pt avant agrandissement, soit environ 22 pt sur l'A1 imprimé
+\newcommand{\corps}{\fontsize{6.2}{7.5}\selectfont\raggedright\setlength{\parindent}{0pt}%
+  \setlength{\parskip}{0.35em}}
+\newcommand{\legende}[1]{{\fontsize{5.6}{6.8}\selectfont #1\par}}
+\newcommand{\ind}{1\kern-0.3em\mathrm{l}}
+% Titre d'encadré aligné à gauche
+\newcommand{\titre}[1]{\makebox[\dimexpr\boxwidth-1.4em][l]{\titres\bfseries #1}}
+% Sous-partie numérotée d'une étude
+\newcommand{\partie}[2]{\tikz[baseline=(n.base)]\node[circle, fill=violet, text=white, inner sep=0.17em,
+  font=\titres\bfseries\fontsize{6.2}{6.2}\selectfont] (n) {#1};\hspace{0.45em}%
+  {\titres\bfseries\fontsize{7}{8}\selectfont\color{prune}#2\par}\vspace{0.1em}}
+% Vignette de chiffre clé : #1 largeur, #2 grand chiffre, #3 légende
+\newcommand{\vignette}[3]{\tikz[baseline=(v.center)]\node[fill=lilas, rounded corners=0.45em, inner sep=0.2em,
+  align=center, text width=#1, minimum height=3.9em] (v) {{\titres\bfseries\fontsize{9}{10}\selectfont #2\par}%
+  \vspace{0.15em}{\fontsize{5.5}{6.4}\selectfont #3\par}};}
+\newcommand{\vs}{{\fontsize{5.5}{6}\selectfont\mdseries\color{black!60}\ vs }}
+
+% Chiffres des formules dans la même police que le texte
+\DeclareSymbolFont{texte}{TU}{\rmdefault}{m}{n}
+\AtBeginDocument{%
+\DeclareMathSymbol{0}{\mathalpha}{texte}{`0}
+\DeclareMathSymbol{1}{\mathalpha}{texte}{`1}
+\DeclareMathSymbol{2}{\mathalpha}{texte}{`2}
+\DeclareMathSymbol{3}{\mathalpha}{texte}{`3}
+\DeclareMathSymbol{4}{\mathalpha}{texte}{`4}
+\DeclareMathSymbol{5}{\mathalpha}{texte}{`5}
+\DeclareMathSymbol{6}{\mathalpha}{texte}{`6}
+\DeclareMathSymbol{7}{\mathalpha}{texte}{`7}
+\DeclareMathSymbol{8}{\mathalpha}{texte}{`8}
+\DeclareMathSymbol{9}{\mathalpha}{texte}{`9}
+}
+\setlength{\aboverulesep}{0.1ex}\setlength{\belowrulesep}{0.2ex}
+\frenchsetup{StandardLists=true}
+
+% Fond lilas très clair et bandeau violet en haut de la page
+\background{\begin{tikzpicture}[remember picture,overlay]
+  \fill[page] (current page.north west) rectangle (current page.south east);
+  \fill[violet] (current page.north west) rectangle ([yshift=-6.6em]current page.north east);
+\end{tikzpicture}}
+\newcommand{\cartelogos}[1]{\tikz\node[fill=white, rounded corners=0.7em, inner sep=0.5em, align=center,
+  text width=9em]{#1};}
+
+\newsavebox{\logosgauche}\newsavebox{\logosdroite}
+
+\begin{document}
+\sbox{\logosgauche}{\cartelogos{\includegraphics[height=2.1em]{FdS.jpg}\\[0.35em]\includegraphics[width=8.8em]{masterSSD.png}}}
+\sbox{\logosdroite}{\cartelogos{\includegraphics[height=2.1em]{IMAG.png}\\[0.35em]\includegraphics[height=1.75em]{IDESP.jpg}}}
+\begin{poster}{
+  grid=false, columns=3, colspacing=0.65em, boxpadding=0.5em,
+  background=user, eyecatcher=true, headerheight=0.129\textheight,
+  headerColorOne=white, headerborder=none, headershape=rounded, cornerradius=0.8em,
+  headershade=plain, headerFontColor=violet, headerfont=\fontsize{8}{9}\selectfont, boxheaderheight=1.4em,
+  borderColor=white, textborder=rounded, boxshade=plain, boxColorOne=white, linewidth=0.02em
+ }
+{\usebox{\logosgauche}}
+{\begin{minipage}{\linewidth}\centering\color{white}\titres\bfseries\fontsize{12}{14.2}\selectfont
+\vspace*{0.3em}Le bicarbonate de sodium améliore-t-il la survie et réduit-il\\
+le recours à la dialyse en réanimation à 28 jours ?\endgraf\end{minipage}}
+{\begin{minipage}{\linewidth}\centering\color{white}\spaceskip=0pt\vspace{0.15em}
+{\titres\fontsize{7.6}{9}\selectfont\color{lilas}Analyse de survie de l'essai BICAR-ICU : mortalité et dialyse à 28 jours\endgraf}
+\vspace{0.3em}
+{\fontsize{6.2}{7.6}\selectfont\textbf{BAHRAOUI Ines, BENAMEUR Karam, EL MAHZOUM Akram}\endgraf
+Master 2 Statistique et Science des Données (Data Science In Lab, 2026–2027), Université de Montpellier
+\,|\, Encadrement : M. Amico, E. Brunel-Piccinini\endgraf}\end{minipage}}
+{\usebox{\logosdroite}}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% COLONNE 1 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\setlist*[itemize]{itemsep=0.5em}
+
+\begin{posterbox}[name=contexte,column=0,row=0]{\titre{Contexte et problématique}}\corps
+\begin{itemize}
+\item \textbf{Essai :} multicentrique, randomisé {\NoAutoSpacing 1:1}, en ouvert
+\item \textbf{Patients :} 400, acidose sévère ($\mathrm{pH}\le 7{,}20$, $\mathrm{PaCO_2}\le 45$ mmHg)
+\item \textbf{Bras :} \Ctrl{Contrôle} (prise en charge standard) ou \Bic{Bicarbonate}
+\item \textbf{Stratification :} sepsis, âge ($\ge 65$ ans), AKIN (2-3)
+\item \textbf{Question :} effet du bicarbonate sur le délai jusqu'au \textbf{décès} et jusqu'à la \textbf{dialyse}, à 28 jours ?
+\end{itemize}
+\par\end{posterbox}
+
+\begin{posterbox}[name=donnees,column=0,below=contexte]{\titre{Données et censure à droite}}\corps
+\begin{itemize}
+\item On observe $Y_i=\min(T_i,C_i)$ et $\delta_i=\ind\{T_i\le C_i\}$
+\item \textbf{Décès :} vivants censurés à J28, aucun perdu de vue $\rightarrow$ censure non informative
+\item \textbf{Dialyse :} datée après le décès $\rightarrow$ censure au décès ; aucune donnée $\rightarrow$ censure à 0,5 jour
+  (équivaut à une exclusion, première dialyse à J1)
+\end{itemize}
+\vspace{0.3em}
+{\centering
+\begin{tikzpicture}[font=\fontsize{5.6}{6.8}\selectfont, every node/.style={align=center, inner sep=0.35em},
+  carte/.style={rounded corners=0.4em, text width=15em}]
+\node[fill=prune, text=white, rounded corners=0.4em, text width=14em] (tot) {\textbf{400 patients randomisés}};
+\node[carte, fill=controle, text=white, below left=0.8em and -6.8em of tot] (c) {\textbf{Contrôle : n = 201}};
+\node[carte, fill=bicar, text=white, below right=0.8em and -6.8em of tot] (b) {\textbf{Bicarbonate : n = 199}};
+\draw[prune, line width=0.07em] (tot.south) -- ++(0,-0.4em) -| (c.north);
+\draw[prune, line width=0.07em] (tot.south) -- ++(0,-0.4em) -| (b.north);
+\node[carte, fill=controle!10, below=0.35em of c] (c1) {\textbf{Décès}\\148 décès, 53 vivants à J28};
+\node[carte, fill=bicar!10, below=0.35em of b] (b1) {\textbf{Décès}\\131 décès, 68 vivants à J28};
+\node[carte, fill=controle!10, below=0.35em of c1] (c2) {\textbf{Dialyse}\\38 dialyses, 51 non dialysés\\39 censurées (après décès)\\
+  73 sans information (0,5 j)};
+\node[carte, fill=bicar!10, below=0.35em of b1] (b2) {\textbf{Dialyse}\\22 dialyses, 90 non dialysés\\21 censurées (après décès)\\
+  66 sans information (0,5 j)};
+\end{tikzpicture}\par}\vspace{0.3em}
+\legende{\textbf{Table 1.} Caractéristiques à l'inclusion : moyenne (écart-type) ou effectif (\%).}
+{\renewcommand{\arraystretch}{1.25}\centering\fontsize{6}{7.2}\selectfont
+\begin{tabular}{@{}l>{\centering\arraybackslash}p{7.5em}>{\centering\arraybackslash}p{7.5em}@{}}
+ & \Ctrl{Contrôle} & \Bic{Bicarbonate}\\ \midrule
+Âge (ans) & 65,3 (8,6) & 64,3 (9,1)\\
+Score SOFA & 10,4 (1,9) & 10,2 (2,0)\\
+pH artériel & 7,15 (0,03) & 7,15 (0,03)\\
+Sepsis & 117 (58~\%) & 119 (60~\%)\\
+AKIN 2-3 & 96 (48~\%) & 93 (47~\%)\\
+\end{tabular}\par}
+\par\end{posterbox}
+
+\begin{posterbox}[name=methodes,column=0,below=donnees,above=bottom]{\titre{Méthodes statistiques}}\corps
+\begin{itemize}
+\item \textbf{Kaplan-Meier :} $S(t)=P(T>t)$ par bras (bandes : IC à 95~\%)
+\item \textbf{Log-rank} (décès) : poids uniforme, courbes sans croisement
+\item \textbf{Peto-Peto} (dialyse) : poids $\widehat S(t)$, courbes qui se croisent et peu de patients à risque à la fin
+\item \textbf{Cox :} $\lambda(t\mid Z)=\lambda_0(t)\exp(Z\beta)$, ajusté sur les 3 facteurs de stratification ;
+  risques proportionnels vérifiés par Schoenfeld
+\item 8 tests : corrections de Benjamini-Hochberg et Bonferroni
+\end{itemize}
+\par\end{posterbox}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% ÉTUDE 1 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\setlist*[itemize]{itemsep=0.35em}
+
+\begin{posterbox}[name=etude1,column=1,row=0,headerColorOne=violet,headerFontColor=white]%
+{\titre{Étude 1 : mortalité à 28 jours}}\corps
+\partie{1}{Courbes de Kaplan-Meier}
+{\centering\includegraphics[width=0.73\linewidth]{km_deces.pdf}\par}
+{\centering
+\vignette{8.2em}{\Bic{65~\%}\vs\Ctrl{45~\%}}{survie à J7}\hfill
+\vignette{8.2em}{\Bic{34~\%}\vs\Ctrl{26~\%}}{survie à J28}\hfill
+\vignette{11.5em}{\color{prune}p = 0,006}{log-rank (BH 0,013 ; Bonferroni 0,051)}\par}
+\vspace{0.15em}
+\partie{2}{Contrôle des risques proportionnels (Schoenfeld)}
+\begin{itemize}
+\item \textbf{Cox initial :} hypothèse rejetée pour le bras ($p=0{,}027$ ; global : 0,154).
+  L'effet varie dans le temps : coupure à J7, un HR par période
+\item \textbf{Cox découpé :} hypothèse non rejetée ($p_{\text{global}}=0{,}80$, toutes $p>0{,}05$)
+\end{itemize}
+\vspace{0.15em}
+\partie{3}{Modèle de Cox par période}
+{\centering\includegraphics[width=0.93\linewidth]{forest_deces.pdf}\par}
+\begin{itemize}
+\item \textbf{J0–J7 :} effet protecteur marqué \quad \textcolor{violet}{\textbullet}\hspace{0.4em}\textbf{J7–J28 :} l'effet disparaît
+\end{itemize}
+\par\end{posterbox}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%% ÉTUDE 2 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{posterbox}[name=etude2,column=2,row=0,bottomaligned=etude1,headerColorOne=violet,headerFontColor=white]%
+{\titre{Étude 2 : dialyse à 28 jours}}\corps
+\partie{1}{Courbes de Kaplan-Meier}
+{\centering\includegraphics[width=0.73\linewidth]{km_dialyse.pdf}\par}
+{\centering
+\vignette{8.2em}{\Bic{66~\%}\vs\Ctrl{30~\%}}{sans dialyse à J28}\hfill
+\vignette{8.2em}{\Bic{36}\vs\Ctrl{13}}{patients à risque à J28}\hfill
+\vignette{11.5em}{\color{prune}p < 0,001}{Peto-Peto, y compris après corrections}\par}
+\vspace{0.15em}
+\partie{2}{Contrôle des risques proportionnels (Schoenfeld)}
+\begin{itemize}
+\item Hypothèse non rejetée ($p_{\text{global}}=0{,}79$, toutes $p\ge 0{,}35$)
+\item Un seul HR sur 28 jours, mais test peu puissant (60 dialyses)
+\end{itemize}
+\vspace{0.15em}
+\partie{3}{Modèle de Cox}
+{\centering\includegraphics[width=0.95\linewidth]{forest_dialyse.pdf}\par}
+\begin{itemize}
+\item \textbf{Bicarbonate :} risque instantané de dialyse divisé par 3
+\item \textbf{AKIN 2-3 :} risque augmenté, comme attendu
+\end{itemize}
+\par\end{posterbox}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%% DISCUSSION, CONCLUSION %%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\begin{posterbox}[name=disc,column=1,span=2,below=etude1]{\titre{Discussion et limites}}\corps
+\begin{minipage}[t]{0.34\linewidth}\corps\textcolor{violet}{\textbf{Qualité des données}}
+\begin{itemize}
+\item 35~\% sans donnée dialyse (sensibilité : HR 0,37)
+\item 60 dialyses après le décès (39 vs 21)
+\item Valeurs aberrantes, 26 écarts d'inclusion
+\end{itemize}\end{minipage}\hfill
+\begin{minipage}[t]{0.385\linewidth}\corps\textcolor{violet}{\textbf{Risque concurrent du décès}}\par
+Un patient décédé ne peut plus être dialysé : le censurer surestime le risque, 70~\% vs 34~\% (Kaplan-Meier) contre
+\textbf{31~\% vs 17~\%} en incidence cumulée (Gray, $p=0{,}006$).\par\end{minipage}\hfill
+\begin{minipage}[t]{0.245\linewidth}\corps\textcolor{violet}{\textbf{Biais cliniques}}
+\begin{itemize}
+\item Essai en ouvert
+\item Âge $\ge 65$ ans et AKIN 2-3 \og protecteurs\fg{} (décès) : prudence
+\end{itemize}\end{minipage}
+\par\end{posterbox}
+
+\begin{posterbox}[name=conc,column=1,span=2,below=disc,above=bottom,headerColorOne=prune,headerFontColor=white,%
+  boxColorOne=prune,borderColor=prune]{\titre{Conclusion}}\corps\color{white}
+Le bicarbonate de sodium \textbf{améliore la survie à 28 jours}, grâce à un bénéfice précoce concentré sur la première
+semaine (J0–J7). Il \textbf{diminue aussi nettement le recours à la dialyse}, sous réserve des biais liés à l'essai en
+ouvert et à la qualité du recueil sur la dialyse.
+\par\end{posterbox}
+
+\end{poster}
+\end{document}
