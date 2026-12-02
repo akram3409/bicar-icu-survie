@@ -35,12 +35,10 @@ poster_BICAR_ICU.tex / .pdf  affiche A1
 figures/                     figures de l'affiche, produites par le Rmd
 baposter.cls                 classe LaTeX de l'affiche
 Template baposter/           modèle et logos
-DATA/                        données (non versionnées)
+DATA/                        données, sans les initiales des patients
 ```
 
 ## Reproduire les analyses
-
-Les données de l'essai ne sont pas diffusées. Il faut placer les fichiers CSV dans `DATA/`.
 
 1. Installer les packages R : `dplyr`, `ggplot2`, `survival`, `survminer`, `glmnet`, `cmprsk`, `cowplot`, `knitr`, `rmarkdown`.
 2. Compiler `BICAR_ICU.Rmd` : on obtient `BICAR_ICU.pdf` et les quatre figures.

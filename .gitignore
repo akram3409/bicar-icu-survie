@@ -1,5 +1,5 @@
-# Données et archives (jamais versionnées)
-DATA/
+# Données d'origine (avec initiales) et archives, jamais versionnées
+DATA/* copie.csv
 CONTEXTE/
 livrables_V1/
 
