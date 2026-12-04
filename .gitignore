@@ -1,7 +1,9 @@
-# Données d'origine (avec initiales) et archives, jamais versionnées
+# Tout ce qui reste en local : données d'origine (avec initiales), documents du cours,
+# brouillons d'affiche, anciennes versions, fiche d'oral
+hors_github/
+
+# Sécurité : données d'origine si elles reviennent dans DATA/
 DATA/* copie.csv
-CONTEXTE/
-livrables_V1/
 
 # Système
 .DS_Store

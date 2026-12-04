@@ -12,34 +12,31 @@ BICAR-ICU est un essai randomisé, multicentrique et en ouvert, mené chez 400 p
 ## Méthodologie
 
 - Courbes de Kaplan-Meier par bras.
-- Comparaison des bras : log-rank pour le décès, Peto-Peto pour la dialyse, avec corrections de Benjamini-Hochberg et de Bonferroni.
+- Comparaison des bras : log-rank pour le décès, Peto-Peto pour la dialyse (courbes qui se croisent, peu de patients à risque à la fin).
 - Modèles de Cox ajustés sur les facteurs de stratification (sepsis, âge, AKIN), après contrôle des risques proportionnels par le test de Schoenfeld.
-- Pour le décès, la proportionnalité est rejetée pour le bras : le suivi est découpé à J7.
-- Pour la dialyse, le décès est un risque concurrent : on compare Kaplan-Meier et incidence cumulée (test de Gray).
+- Pour la dialyse : analyse de sensibilité sur les 35 % de patients sans information, et discussion du décès comme risque concurrent.
 
 ## Résultats principaux
 
 | | Contrôle | Bicarbonate | HR ajusté [IC 95 %] |
 |:--|:--:|:--:|:--:|
-| Survie à J7 | 45 % | 65 % | J0–J7 : 0,54 [0,40 ; 0,73] |
-| Survie à J28 | 26 % | 34 % | J7–J28 : 1,10 [0,73 ; 1,64] |
+| Survie à J28 | 26 % | 34 % | 0,70 [0,55 ; 0,88] |
 | Sans dialyse à J28 (Kaplan-Meier) | 30 % | 66 % | 0,33 [0,19 ; 0,57] |
 
-Le bénéfice sur la survie est précoce. Le résultat sur la dialyse est à lire avec prudence : essai en ouvert, 35 % de patients sans information sur la dialyse et décès en risque concurrent (incidence cumulée : 31 % contre 17 %).
+Le bicarbonate améliore la survie à 28 jours et diminue nettement le recours à la dialyse. Le résultat sur la dialyse est à lire avec prudence : 35 % de patients sans information sur la dialyse (sensibilité : HR 0,37), et le décès est un risque concurrent que Kaplan-Meier ne prend pas en compte.
 
 ## Arborescence
 
 ```
-BICAR_ICU.Rmd / .pdf         analyse complète, commentée
+BICAR_ICU.Rmd / .pdf         analyses de l'affiche, commentées
 poster_BICAR_ICU.tex / .pdf  affiche A1
 figures/                     figures de l'affiche, produites par le Rmd
-baposter.cls                 classe LaTeX de l'affiche
-Template baposter/           modèle et logos
+logos/, fonts/               logos et police des titres de l'affiche
 DATA/                        données, sans les initiales des patients
 ```
 
 ## Reproduire les analyses
 
-1. Installer les packages R : `dplyr`, `ggplot2`, `survival`, `survminer`, `glmnet`, `cmprsk`, `cowplot`, `knitr`, `rmarkdown`.
+1. Installer les packages R : `dplyr`, `ggplot2`, `survival`, `survminer`, `cowplot`, `knitr`, `rmarkdown`.
 2. Compiler `BICAR_ICU.Rmd` : on obtient `BICAR_ICU.pdf` et les quatre figures.
-3. Compiler l'affiche, deux fois, depuis la racine : `xelatex poster_BICAR_ICU.tex`.
+3. Compiler l'affiche, deux fois, depuis la racine : `xelatex poster_BICAR_ICU.tex` (packages LaTeX `tcolorbox` et `textpos` nécessaires).
